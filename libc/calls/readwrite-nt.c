@@ -30,6 +30,7 @@
 #include "libc/nt/errors.h"
 #include "libc/nt/events.h"
 #include "libc/nt/files.h"
+#include "libc/nt/ipc.h"
 #include "libc/nt/process.h"
 #include "libc/nt/runtime.h"
 #include "libc/nt/struct/byhandlefileinformation.h"
@@ -57,6 +58,64 @@ static inline void RaiseSignal(int sig) {
   } else {
     TerminateThisProcess(sig);
   }
+}
+
+// most bytes a write to a pipe must send whole or not at all; PIPE_BUF on linux
+#define kPipeAtomic 4096
+
+// Writes as much to a pipe as fits without waiting.
+//
+// Cancelling an overlapped write does not undo it. A reader may already have
+// taken part of the data, which the caller would then send again. So ask the
+// pipe not to wait instead. A byte pipe then writes less than requested.
+//
+// @return bytes written, or -1 w/ errno, or -2 if operation failed, or -3 if
+//     handle can't be put in this mode
+textwindows static ssize_t sys_write_nt_nowait(void *data, size_t size,
+                                               int64_t handle, intptr_t event) {
+  ssize_t rc;
+  uint32_t err, type = 0;
+  uint32_t mode, nowait;
+
+  // the mode holds how a duplex handle reads too, so keep that as it was.
+  // this fails for a handle that can only write, where it doesn't matter.
+  mode = kNtPipeReadmodeByte;
+  if (GetNamedPipeInfo(handle, &type, 0, 0, 0) && (type & kNtPipeTypeMessage))
+    mode = kNtPipeReadmodeMessage;
+  nowait = mode | kNtPipeNowait;
+  if (!SetNamedPipeHandleState(handle, &nowait, 0, 0))
+    return -3;
+
+  for (size_t n = size;;) {
+    uint32_t wrote = 0;
+    struct NtOverlapped overlap = {.hEvent = event};
+    bool32 ok = WriteFile(handle, data, n, 0, &overlap);
+    if (ok || GetLastError() == kNtErrorIoPending)
+      ok = GetOverlappedResult(handle, &overlap, &wrote, true);
+    err = GetLastError();
+    if (!ok) {
+      rc = -2;
+      break;
+    }
+    if (wrote || !size) {
+      rc = wrote;
+      break;
+    }
+    // if all of it doesn't fit then windows may write none of it. writes of
+    // up to kPipeAtomic are atomic, so only try less when there's more.
+    if (n <= kPipeAtomic || (type & kNtPipeTypeMessage)) {
+      rc = -1;
+      break;
+    }
+    n = n / 2 < kPipeAtomic ? kPipeAtomic : n / 2;
+  }
+
+  SetNamedPipeHandleState(handle, &mode, 0, 0);
+  if (rc == -1)
+    return eagain();
+  if (rc == -2)
+    SetLastError(err);
+  return rc;
 }
 
 /**
@@ -134,6 +193,16 @@ sys_readwrite_nt(int fd, void *data, size_t size, ssize_t offset,
       CloseEventTls(event);
       RaiseSignal(SIGXFSZ);
       return efbig();
+    }
+
+    // writing to a pipe without blocking must not be cancelled halfway
+    if ((f->flags & O_NONBLOCK) && ReadOrWriteFile == (void *)WriteFile &&
+        GetFileType(handle) == kNtFileTypePipe) {
+      ssize_t rc = sys_write_nt_nowait(data, size, handle, event);
+      if (rc != -3) {
+        CloseEventTls(event);
+        return rc;
+      }
     }
 
     // initiate asynchronous i/o operation with win32
