@@ -79,10 +79,12 @@ textwindows int sys_getppid_nt(void) {
   return sys_getppid_nt_ntdll();
 }
 
+// returns win32 pid of parent if it's a cosmo process, otherwise zero
+//
+// execve() replaces this process by giving the new one to the parent, which
+// must be cosmo in order to understand the exit code that hands it over.
 textwindows int sys_getppid_nt_win32(void) {
-  if (__get_pib()->ppid_win32)
-    return __get_pib()->ppid_win32;
-  return sys_getppid_nt_ntdll();
+  return __get_pib()->ppid_win32;
 }
 
 textwindows void sys_getppid_nt_wipe(int win32, int cosmo) {
