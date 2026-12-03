@@ -25,6 +25,7 @@
 #include "libc/nt/enum/processaccess.h"
 #include "libc/nt/process.h"
 #include "libc/nt/runtime.h"
+#include "libc/proc/exitcode.internal.h"
 #include "libc/runtime/runtime.h"
 #include "libc/stdio/internal.h"
 #include "libc/stdio/stdio.h"
@@ -199,7 +200,7 @@ int main(int argc, char *argv[]) {
                 printf("%5u %hs\n", pids[i], name);
               }
               ++subcount;
-            } else if (TerminateProcess(hProcess, SIGKILL)) {
+            } else if (TerminateProcess(hProcess, __waitstatus2ntexit(SIGKILL))) {
               if (!silent) {
                 printf("%5u %hs killed\n", pids[i], name);
               }

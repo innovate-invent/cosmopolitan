@@ -44,6 +44,7 @@
 #include "libc/nt/synchronization.h"
 #include "libc/nt/thread.h"
 #include "libc/nt/thunk/msabi.h"
+#include "libc/proc/exitcode.internal.h"
 #include "libc/str/str.h"
 #include "libc/sysv/consts/map.h"
 #include "libc/sysv/consts/prot.h"
@@ -155,8 +156,8 @@ textwindows int __proc_harvest(struct Proc *pr, bool iswait4) {
     pr->hProcess = dwExitCode & 0x00FFFFFF;
   } else {
     // handle child _Exit()
-    if (dwExitCode == 0xc9af3d51u)
-      dwExitCode = kNtStillActive;
+    if (!pr->isvfork)
+      dwExitCode = __ntexit2waitstatus(dwExitCode);
     pr->dwExitCode = dwExitCode;
     if (pr->status == PROC_STOPPED) {
       dll_remove(&__proc.stopped, &pr->stopelem);

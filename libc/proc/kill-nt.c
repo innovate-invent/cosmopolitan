@@ -34,6 +34,7 @@
 #include "libc/nt/memory.h"
 #include "libc/nt/process.h"
 #include "libc/nt/runtime.h"
+#include "libc/proc/exitcode.internal.h"
 #include "libc/proc/proc.h"
 #include "libc/sysv/consts/sig.h"
 #include "libc/sysv/errfuns.h"
@@ -73,7 +74,7 @@ textwindows int sys_kill_nt(int pid, int sig) {
                                      memory_order_release);
             UnmapViewOfFile(sigproc);
           } else {
-            TerminateProcess(pr->hProcess, sig);
+            TerminateProcess(pr->hProcess, __waitstatus2ntexit(sig));
           }
         }
         __proc_unlock();
@@ -118,7 +119,7 @@ textwindows int sys_kill_nt(int pid, int sig) {
   // process will report WIFSIGNALED with WTERMSIG(sig)
   if (sig != 9)
     STRACE("warning: kill() sending %G via terminate", sig);
-  bool32 ok = TerminateProcess(handle, sig);
+  bool32 ok = TerminateProcess(handle, __waitstatus2ntexit(sig));
   if (closeme)
     CloseHandle(closeme);
   if (ok)

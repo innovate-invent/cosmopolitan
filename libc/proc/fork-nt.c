@@ -53,6 +53,7 @@
 #include "libc/nt/thread.h"
 #include "libc/nt/thunk/msabi.h"
 #include "libc/nt/winsock.h"
+#include "libc/proc/exitcode.internal.h"
 #include "libc/proc/proc.h"
 #include "libc/runtime/internal.h"
 #include "libc/runtime/runtime.h"
@@ -88,7 +89,7 @@ textwindows wontreturn static void AbortFork(const char *func, void *addr) {
   kprintf("fork() %!s(%lx) failed with win32 error %u\n", func, addr,
           GetLastError());
 #endif
-  __imp_TerminateProcess(-1, SIGURG);
+  __imp_TerminateProcess(-1, __waitstatus2ntexit(SIGURG));
   __builtin_unreachable();
 }
 
@@ -331,7 +332,7 @@ textwindows static int sys_fork_nt_parent(int child_pid, intptr_t hStopEvent) {
   } else {
     if (errno != ENOMEM)
       eagain();  // posix fork() only specifies two errors
-    TerminateProcess(procinfo.hProcess, SIGKILL);
+    TerminateProcess(procinfo.hProcess, __waitstatus2ntexit(SIGKILL));
     CloseHandle(procinfo.hProcess);
     dll_make_first(&__proc.free, &proc->elem);
     return -1;

@@ -86,22 +86,10 @@ wontreturn void _Exit(int exitcode) {
 #endif
   } else if (IsWindows()) {
     uint32_t waitstatus;
-    // What Microsoft calls an exit code, POSIX calls a status code. See
-    // also the WEXITSTATUS() and WIFEXITED() macros that POSIX defines.
-    waitstatus = exitcode;
+    // only the low byte reaches the parent, so the win32 exit code can
+    // not be kNtStillActive (259) which GetExitCodeProcess() reserves.
+    waitstatus = exitcode & 255;
     waitstatus <<= 8;
-    // "The GetExitCodeProcess function returns a valid error code
-    //  defined by the application only after the thread terminates.
-    //  Therefore, an application should not use kNtStillActive (259) as
-    //  an error code (kNtStillActive is a macro for kNtStatusPending).
-    //  If a thread returns kNtStillActive (259) as an error code, then
-    //  applications that test for that value could interpret it to mean
-    //  that the thread is still running, and continue to test for the
-    //  completion of the thread after the thread has terminated, which
-    //  could put the application into an infinite loop." -Quoth MSDN
-    if (waitstatus == kNtStillActive) {
-      waitstatus = 0xc9af3d51u;
-    }
     TerminateThisProcess(waitstatus);
   }
 #ifdef __x86_64__

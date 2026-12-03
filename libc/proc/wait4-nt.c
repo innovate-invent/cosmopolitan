@@ -77,6 +77,9 @@ textwindows static int __proc_wstatus(uint32_t dwExitCode) {
     case kNtStatusAssertionFailure:
       return SIGABRT;
     default:
+      // some other crash that has no signal
+      if (dwExitCode > 0xFFFF)
+        return ((dwExitCode & 0xFF) ? (dwExitCode & 0xFF) : 1) << 8;
       return dwExitCode;
   }
 }

@@ -33,6 +33,7 @@
 #include "libc/nt/synchronization.h"
 #include "libc/nt/thread.h"
 #include "libc/nt/thunk/msabi.h"
+#include "libc/proc/exitcode.internal.h"
 #include "libc/runtime/internal.h"
 #include "libc/sysv/consts/sig.h"
 #include "libc/sysv/pib.h"
@@ -100,12 +101,14 @@ textwindows void __sig_wipe(void) {
 
 /**
  * Terminates the calling process and all of its threads.
+ *
+ * @param waitstatus is what wait() should report
  */
-textwindows void TerminateThisProcess(uint32_t dwExitCode) {
+textwindows void TerminateThisProcess(uint32_t waitstatus) {
 
   // if this is a vfork()'d process then _Exit() becomes longjmp()
   if (_weaken(sys_vfork_nt_exit))
-    _weaken(sys_vfork_nt_exit)(dwExitCode);
+    _weaken(sys_vfork_nt_exit)(waitstatus);
 
   // delete sig file
   for (long attempt = 0; attempt < 32; ++attempt) {
@@ -131,7 +134,7 @@ textwindows void TerminateThisProcess(uint32_t dwExitCode) {
 
   // "When a process terminates itself, TerminateProcess stops execution
   //  of the calling thread and does not return." -Quoth MSDN
-  __imp_TerminateProcess(-1, dwExitCode);
+  __imp_TerminateProcess(-1, __waitstatus2ntexit(waitstatus));
   __builtin_unreachable();
 }
 

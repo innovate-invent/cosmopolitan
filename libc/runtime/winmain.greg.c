@@ -46,6 +46,7 @@
 #include "libc/nt/struct/systeminfo.h"
 #include "libc/nt/systeminfo.h"
 #include "libc/nt/thunk/msabi.h"
+#include "libc/proc/exitcode.internal.h"
 #include "libc/runtime/internal.h"
 #include "libc/runtime/runtime.h"
 #include "libc/runtime/stack.h"
@@ -162,7 +163,7 @@ abi static bool32 HasEnvironmentVariable(const char16_t *name) {
 // if the program links sigaction() then __sig_crash() replaces this
 abi static unsigned OnEarlyWinCrash(struct NtExceptionPointers *ep) {
   int code, sig = __sig_crash_sig(ep->ExceptionRecord->ExceptionCode, &code);
-  __imp_TerminateProcess(-1, sig);
+  __imp_TerminateProcess(-1, __waitstatus2ntexit(sig));
   __builtin_unreachable();
 }
 
