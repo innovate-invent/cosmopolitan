@@ -24,63 +24,64 @@
 #include "libc/str/thompike.h"
 #include "libc/testlib/testlib.h"
 
-void SetUpOnce(void) {
-  if (!SupportsXnu() || !SupportsWindows())
-    exit(0);  // TODO: figure out which tests to comment out
-}
+// names that can't be created, by the systems which can't store them
+#define EXPECT_REFUSED_BY_WINDOWS(p) \
+  EXPECT_EQ(IsWindows(), __is_evil_path(p))
+#define EXPECT_REFUSED_BY_XNU_AND_WINDOWS(p) \
+  EXPECT_EQ(IsXnu() || IsWindows(), __is_evil_path(p))
 
 TEST(__is_evil_path, empty) {
   EXPECT_FALSE(__is_evil_path(""));
 }
 
 TEST(__is_evil_path, newline) {
-  EXPECT_TRUE(__is_evil_path("x\n"));
-  EXPECT_TRUE(__is_evil_path("x\n/"));
-  EXPECT_TRUE(__is_evil_path("x\n//"));
-  EXPECT_TRUE(__is_evil_path("\nx//"));
-  EXPECT_TRUE(__is_evil_path("\nx"));
-  EXPECT_TRUE(__is_evil_path("\nx/"));
+  EXPECT_REFUSED_BY_WINDOWS("x\n");
+  EXPECT_REFUSED_BY_WINDOWS("x\n/");
+  EXPECT_REFUSED_BY_WINDOWS("x\n//");
+  EXPECT_REFUSED_BY_WINDOWS("\nx//");
+  EXPECT_REFUSED_BY_WINDOWS("\nx");
+  EXPECT_REFUSED_BY_WINDOWS("\nx/");
   EXPECT_FALSE(__is_evil_path("\n/x/"));
   EXPECT_FALSE(__is_evil_path("/\n/x/"));
   EXPECT_FALSE(__is_evil_path("/\n/x"));
 }
 
 TEST(__is_evil_path, overlong_newline) {
-  EXPECT_TRUE(__is_evil_path("x\300\212"));
-  EXPECT_TRUE(__is_evil_path("x\300\212/"));
-  EXPECT_TRUE(__is_evil_path("x\300\212//"));
-  EXPECT_TRUE(__is_evil_path("\300\212x//"));
-  EXPECT_TRUE(__is_evil_path("\300\212x"));
-  EXPECT_TRUE(__is_evil_path("\300\212x/"));
+  EXPECT_REFUSED_BY_XNU_AND_WINDOWS("x\300\212");
+  EXPECT_REFUSED_BY_XNU_AND_WINDOWS("x\300\212/");
+  EXPECT_REFUSED_BY_XNU_AND_WINDOWS("x\300\212//");
+  EXPECT_REFUSED_BY_XNU_AND_WINDOWS("\300\212x//");
+  EXPECT_REFUSED_BY_XNU_AND_WINDOWS("\300\212x");
+  EXPECT_REFUSED_BY_XNU_AND_WINDOWS("\300\212x/");
   EXPECT_FALSE(__is_evil_path("\300\212/x/"));
   EXPECT_FALSE(__is_evil_path("/\300\212/x/"));
   EXPECT_FALSE(__is_evil_path("/\300\212/x"));
 }
 
 TEST(__is_evil_path, overlong_nul) {
-  EXPECT_TRUE(__is_evil_path("x\300\200"));
-  EXPECT_TRUE(__is_evil_path("x\300\200/"));
-  EXPECT_TRUE(__is_evil_path("x\300\200//"));
-  EXPECT_TRUE(__is_evil_path("\300\200x//"));
-  EXPECT_TRUE(__is_evil_path("\300\200x"));
-  EXPECT_TRUE(__is_evil_path("\300\200x/"));
+  EXPECT_REFUSED_BY_XNU_AND_WINDOWS("x\300\200");
+  EXPECT_REFUSED_BY_XNU_AND_WINDOWS("x\300\200/");
+  EXPECT_REFUSED_BY_XNU_AND_WINDOWS("x\300\200//");
+  EXPECT_REFUSED_BY_XNU_AND_WINDOWS("\300\200x//");
+  EXPECT_REFUSED_BY_XNU_AND_WINDOWS("\300\200x");
+  EXPECT_REFUSED_BY_XNU_AND_WINDOWS("\300\200x/");
   EXPECT_FALSE(__is_evil_path("\300\200/x/"));
   EXPECT_FALSE(__is_evil_path("/\300\200/x/"));
   EXPECT_FALSE(__is_evil_path("/\300\200/x"));
 }
 
 TEST(__is_evil_path, overlonger_nuls) {
-  EXPECT_TRUE(__is_evil_path("\340\200\200"));
-  EXPECT_TRUE(__is_evil_path("\360\200\200\200"));
+  EXPECT_REFUSED_BY_XNU_AND_WINDOWS("\340\200\200");
+  EXPECT_REFUSED_BY_XNU_AND_WINDOWS("\360\200\200\200");
 }
 
 TEST(__is_evil_path, emdash) {
   EXPECT_FALSE(__is_evil_path("\342\200\224"));
-  EXPECT_TRUE(__is_evil_path("\342\200"));
+  EXPECT_REFUSED_BY_XNU_AND_WINDOWS("\342\200");
 }
 
 TEST(__is_evil_path, cont) {
-  EXPECT_TRUE(__is_evil_path("\200"));
+  EXPECT_REFUSED_BY_XNU_AND_WINDOWS("\200");
   EXPECT_FALSE(__is_evil_path("\200/hi"));
 }
 
@@ -90,6 +91,21 @@ TEST(__is_evil_path, dots) {
   EXPECT_FALSE(__is_evil_path("x/."));
   EXPECT_FALSE(__is_evil_path("x/.."));
   EXPECT_FALSE(__is_evil_path("x/./"));
-  EXPECT_TRUE(__is_evil_path("x/y."));
-  EXPECT_TRUE(__is_evil_path("x/..."));
+  EXPECT_REFUSED_BY_WINDOWS("x/y.");
+  EXPECT_REFUSED_BY_WINDOWS("x/...");
+}
+
+TEST(__is_evil_path, spaces) {
+  EXPECT_FALSE(__is_evil_path("x /y"));
+  EXPECT_FALSE(__is_evil_path(" x"));
+  EXPECT_REFUSED_BY_WINDOWS("x ");
+  EXPECT_REFUSED_BY_WINDOWS("x /");
+}
+
+TEST(__is_evil_path, controlCharacters) {
+  EXPECT_REFUSED_BY_WINDOWS("\001");
+  EXPECT_REFUSED_BY_WINDOWS("a\tb");
+  EXPECT_REFUSED_BY_WINDOWS("\037");
+  EXPECT_FALSE(__is_evil_path("\177"));
+  EXPECT_FALSE(__is_evil_path("a\tb/c"));
 }

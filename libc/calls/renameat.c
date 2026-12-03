@@ -51,7 +51,9 @@
  * @raise ENOTDIR if parent component in either path isn't a directory
  * @raise ENOTDIR if a path is relative and its dirfd wasn't a directory
  * @raise EILSEQ on Windows if a path has bad utf-8 of control characters
- * @raise EILSEQ if last component of `newpath` had newline or bad utf-8
+ * @raise EILSEQ on MacOS/Windows if last component of `newpath` had bad utf-8
+ * @raise EILSEQ on Windows if last component of `newpath` had trailing dots
+ *     or spaces
  * @raise EISDIR if `newpath` is existing directory but `oldpath` is not
  * @raise ENOMEM if insufficient memory was available to implementation
  * @raise ENAMETOOLONG if component of a path is longer than `NAME_MAX`

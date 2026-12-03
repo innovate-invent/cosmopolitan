@@ -17,49 +17,41 @@
 #include "libc/dce.h"
 #include "libc/str/str.h"
 
-// The purpose of this function is to prevent the most truly evil kinds
-// of filesystem paths from being created. However it's important that
-// we preserve the ability to work with existing ones.
-//
-//     "Implementations are encouraged to have mkdir() and mkdirat() report
-//      an [EILSEQ] error if the last component of path contains "any bytes
-//      that have the encoded value of a <newline> character."
-//                                  ──Quoth POSIX.1-2024
+// The purpose of this function is to refuse creating a filesystem path
+// the host operating system can't store as given, with one clear error.
+// Any other name is allowed, however odd, since it may have to be copied
+// or restored. It's important that we preserve the ability to work with
+// existing ones too.
 //
 // Functions that create files should consult this function first and
-// raise an EILSEQ error if false is returned.
+// raise an EILSEQ error if true is returned.
 bool __is_evil_path(const char *p) {
 
-  // get bounds of last component and check for newline
+  // other systems store any bytes besides slash and nul
+  if (!IsXnu() && !IsWindows())
+    return false;
+
+  // get bounds of last component
   const char *e = p + strlen(p);
   while (e > p && e[-1] == '/')
     --e;
   const char *c = e;
-  while (c > p) {
-    int b = c[-1];
-    if (b == '/')
-      break;
+  while (c > p && c[-1] != '/')
     --c;
-    if (b == '\n')
-      return true;
-  }
 
-  // sys_open() on xnu doesn't allow malformed utf-8 but we check that
-  // we don't create such paths in userspace across all OSes too
-  if (SupportsXnu())
-    if (!isutf8(c, e - c))
-      return true;
+  // sys_open() on xnu doesn't allow malformed utf-8, and it can't be
+  // converted to utf-16 on windows
+  if (!isutf8(c, e - c))
+    return true;
 
   // on Windows if you try to CreateFile("foo . . . ") then the way
   // normalization works is it'll succeed and a file named "foo" will
   // pop up on your computer. now obviously "." are ".." are fine as
   // last components, since everyone agrees on their normalization.
-  // however we should probably steer people away from doing things that
-  // won't work when they migrate their app to the windows platform.
   // it's also worth noting that windows hates control characters.
   // however they forgot to hate the DEL (0177) character somehow.
   // checking here also helps us raise EILSEQ instead of EINVAL.
-  if (SupportsWindows()) {
+  if (IsWindows()) {
     if (e - c == 1 && *c == '.')
       return false;
     if (e - c == 2 && c[0] == '.' && c[1] == '.')

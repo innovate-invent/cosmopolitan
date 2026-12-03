@@ -80,12 +80,11 @@
  * - `/dev/stderr` using `dup(2)`
  * - `/dev/fd/x` using `dup(x)`
  *
- * To prevent the most outrageously evil kinds of files from being
- * created, this wrapper may raise `EILSEQ` in some cases when When
- * `O_CREAT` is used, and the file doesn't currently exist. You're not
- * allowed to create a file with a newline character. You're also not
- * allowed to create a filename that has malformed or overlong utf-8
- * sequences. However you can still operate on ones that do exist.
+ * This wrapper may raise `EILSEQ` when `O_CREAT` is used, and the file
+ * doesn't currently exist. On MacOS and Windows, you're not allowed to
+ * create a filename that has malformed or overlong utf-8 sequences. On
+ * Windows, control characters and trailing dots or spaces aren't allowed
+ * either. However you can still operate on ones that do exist.
  *
  * @param dirfd is normally `AT_FDCWD` but if it's an open directory and
  *     `path` names a relative path then it's opened relative to `dirfd`
@@ -141,8 +140,9 @@
  * @raise ENOTDIR if `path` ends with a trailing slash and refers to a file
  * @raise ENOTDIR if `path` is relative and `dirfd` isn't an open directory
  * @raise ENOTDIR if `path` isn't a directory and `O_DIRECTORY` was passed
- * @raise EILSEQ if creating file and last component of `path` had newline
- * @raise EILSEQ if creating and last component had trailing dots or spaces
+ * @raise EILSEQ on MacOS if creating and last component had bad utf-8
+ * @raise EILSEQ on Windows if creating and last component had trailing dots
+ *     or spaces
  * @raise EILSEQ on Windows if `path` has bad utf-8 of control characters
  * @raise EROFS when writing is requested w/ `path` on read-only filesystem
  * @raise ENAMETOOLONG if symlink-resolved `path` length exceeds `PATH_MAX`

@@ -37,8 +37,9 @@
  * @raise ENOTDIR if directory component in `path` existed as non-directory
  * @raise ENAMETOOLONG if symlink-resolved `path` length exceeds `PATH_MAX`
  * @raise ENAMETOOLONG if component in `path` exists longer than `NAME_MAX`
- * @raise EILSEQ if creating file and last component of `path` was evil
- * @raise EILSEQ if last component had trailing dots or spaces
+ * @raise EILSEQ on MacOS/Windows if last component had bad utf-8
+ * @raise EILSEQ on Windows if last component had control characters, or
+ *     trailing dots or spaces
  * @raise EROFS if parent directory is on read-only filesystem
  * @raise ENOSPC if file system or parent directory is full
  * @raise EACCES if write permission was denied on parent directory

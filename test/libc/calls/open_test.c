@@ -32,6 +32,7 @@
 #include "libc/sysv/consts/at.h"
 #include "libc/sysv/consts/f.h"
 #include "libc/sysv/consts/o.h"
+#include "libc/sysv/consts/ok.h"
 #include "libc/sysv/consts/s.h"
 #include "libc/sysv/pib.h"
 #include "libc/testlib/subprocess.h"
@@ -383,7 +384,7 @@ TEST(open, openExistingDirectoryForWriting_raisesError) {
 }
 
 TEST(open, nameWithOverlongNul_doesntCreateTruncatedName) {
-  if (!SupportsXnu())
+  if (!IsXnu() && !IsWindows())
     return;
   // XNU is the only one that thought to restrict this. XNU chose
   // EILSEQ which makes the most sense. Linux says it'll raise EINVAL
@@ -462,28 +463,44 @@ TEST(open, trunc_touchesMtimCtim) {
   ASSERT_SYS(0, 0, close(3));
 }
 
+// creates the named file, checks a lookup finds it, and removes it again;
+// where `refused` is true, checks that nothing gets created instead
+static void CheckCreat(bool refused, const char *path) {
+  if (refused) {
+    EXPECT_SYS(EILSEQ, -1, creat(path, 0644));
+    EXPECT_SYS(EILSEQ, -1, mkdir(path, 0755));
+    EXPECT_SYS(0, 0, touch("good", 0644));
+    EXPECT_SYS(EILSEQ, -1, rename("good", path));
+    EXPECT_SYS(0, 0, unlink("good"));
+  } else {
+    EXPECT_SYS(0, 3, creat(path, 0644));
+    EXPECT_SYS(0, 0, close(3));
+    EXPECT_SYS(0, 0, access(path, F_OK));
+    EXPECT_SYS(0, 0, unlink(path));
+    EXPECT_SYS(0, 0, mkdir(path, 0755));
+    EXPECT_SYS(0, 0, rmdir(path));
+    EXPECT_SYS(0, 0, touch("good", 0644));
+    EXPECT_SYS(0, 0, rename("good", path));
+    EXPECT_SYS(0, 0, unlink(path));
+  }
+}
+
 TEST(open, newlineInPath) {
-  ASSERT_SYS(EILSEQ, -1, creat("\n", 0644));
+  CheckCreat(IsWindows(), "\n");
 }
 
 TEST(open, controlCharacterInPath) {
-  if (!SupportsWindows())
-    return;
   for (int i = 1; i < 32; ++i) {
     char buf[2] = {i};
-    ASSERT_SYS(EILSEQ, -1, creat(buf, 0644));
+    CheckCreat(IsWindows(), buf);
   }
 }
 
 TEST(open, pathHasBadUtf8) {
-  if (!SupportsXnu())
-    return;
-  ASSERT_SYS(EILSEQ, -1, creat("\300\200", 0644));  // overlong nul
+  CheckCreat(IsXnu() || IsWindows(), "\300\200");  // overlong nul
 }
 
 TEST(open, pathHasTrailingDotsAndPeriods) {
-  if (!SupportsWindows())
-    return;
-  ASSERT_SYS(EILSEQ, -1, creat("hi.", 0644));
-  ASSERT_SYS(EILSEQ, -1, creat("hi ", 0644));
+  CheckCreat(IsWindows(), "hi.");
+  CheckCreat(IsWindows(), "hi ");
 }
