@@ -26,14 +26,19 @@
 #include "libc/intrin/fds.h"
 #include "libc/intrin/weaken.h"
 #include "libc/macros.h"
+#include "libc/nt/enum/fileinformationclass.h"
 #include "libc/nt/enum/filetype.h"
+#include "libc/nt/enum/status.h"
 #include "libc/nt/errors.h"
 #include "libc/nt/events.h"
 #include "libc/nt/files.h"
-#include "libc/nt/ipc.h"
+#include "libc/nt/nt/file.h"
+#include "libc/nt/ntdll.h"
 #include "libc/nt/process.h"
 #include "libc/nt/runtime.h"
 #include "libc/nt/struct/byhandlefileinformation.h"
+#include "libc/nt/struct/filepipelocalinformation.h"
+#include "libc/nt/struct/iostatusblock.h"
 #include "libc/nt/struct/overlapped.h"
 #include "libc/nt/synchronization.h"
 #include "libc/nt/thread.h"
@@ -60,62 +65,27 @@ static inline void RaiseSignal(int sig) {
   }
 }
 
-// most bytes a write to a pipe must send whole or not at all; PIPE_BUF on linux
-#define kPipeAtomic 4096
-
-// Writes as much to a pipe as fits without waiting.
+// Returns how much of a non-blocking write to make now.
 //
-// Cancelling an overlapped write does not undo it. A reader may already have
-// taken part of the data, which the caller would then send again. So ask the
-// pipe not to wait instead. A byte pipe then writes less than requested.
+// A write that doesn't fit stays pending, and cancelling it doesn't undo it:
+// a reader may already have taken part of the data, which the caller would
+// then send again. So never write more to a byte pipe than fits.
 //
-// @return bytes written, or -1 w/ errno, or -2 if operation failed, or -3 if
-//     handle can't be put in this mode
-textwindows static ssize_t sys_write_nt_nowait(void *data, size_t size,
-                                               int64_t handle, intptr_t event) {
-  ssize_t rc;
-  uint32_t err, type = 0;
-  uint32_t mode, nowait;
-
-  // the mode holds how a duplex handle reads too, so keep that as it was.
-  // this fails for a handle that can only write, where it doesn't matter.
-  mode = kNtPipeReadmodeByte;
-  if (GetNamedPipeInfo(handle, &type, 0, 0, 0) && (type & kNtPipeTypeMessage))
-    mode = kNtPipeReadmodeMessage;
-  nowait = mode | kNtPipeNowait;
-  if (!SetNamedPipeHandleState(handle, &nowait, 0, 0))
-    return -3;
-
-  for (size_t n = size;;) {
-    uint32_t wrote = 0;
-    struct NtOverlapped overlap = {.hEvent = event};
-    bool32 ok = WriteFile(handle, data, n, 0, &overlap);
-    if (ok || GetLastError() == kNtErrorIoPending)
-      ok = GetOverlappedResult(handle, &overlap, &wrote, true);
-    err = GetLastError();
-    if (!ok) {
-      rc = -2;
-      break;
-    }
-    if (wrote || !size) {
-      rc = wrote;
-      break;
-    }
-    // if all of it doesn't fit then windows may write none of it. writes of
-    // up to kPipeAtomic are atomic, so only try less when there's more.
-    if (n <= kPipeAtomic || (type & kNtPipeTypeMessage)) {
-      rc = -1;
-      break;
-    }
-    n = n / 2 < kPipeAtomic ? kPipeAtomic : n / 2;
-  }
-
-  SetNamedPipeHandleState(handle, &mode, 0, 0);
-  if (rc == -1)
-    return eagain();
-  if (rc == -2)
-    SetLastError(err);
-  return rc;
+// A read that's waiting also uses up room, so none being left could mean
+// that the pipe is full, or that it's empty with a reader waiting. Writing
+// one byte is safe in both cases, because it's either sent or it isn't. The
+// price is that a write of up to PIPE_BUF bytes is not always atomic.
+textwindows static size_t sys_write_nt_room(int64_t handle, size_t size) {
+  struct NtIoStatusBlock io;
+  struct NtFilePipeLocalInformation info;
+  if (NtError(NtQueryInformationFile(handle, &io, &info, sizeof(info),
+                                     kNtFilePipeLocalInformation)))
+    return size;
+  if (info.NamedPipeType)  // messages can't be split
+    return size;
+  if (size <= info.WriteQuotaAvailable)
+    return size;
+  return info.WriteQuotaAvailable ? info.WriteQuotaAvailable : 1;
 }
 
 /**
@@ -195,15 +165,11 @@ sys_readwrite_nt(int fd, void *data, size_t size, ssize_t offset,
       return efbig();
     }
 
-    // writing to a pipe without blocking must not be cancelled halfway
-    if ((f->flags & O_NONBLOCK) && ReadOrWriteFile == (void *)WriteFile &&
-        GetFileType(handle) == kNtFileTypePipe) {
-      ssize_t rc = sys_write_nt_nowait(data, size, handle, event);
-      if (rc != -3) {
-        CloseEventTls(event);
-        return rc;
-      }
-    }
+    // don't start a write that would have to be cancelled halfway
+    if ((f->flags & O_NONBLOCK) && size &&
+        ReadOrWriteFile == (void *)WriteFile &&
+        GetFileType(handle) == kNtFileTypePipe)
+      size = sys_write_nt_room(handle, size);
 
     // initiate asynchronous i/o operation with win32
     struct NtOverlapped overlap = {.hEvent = event, .Pointer = offset};
