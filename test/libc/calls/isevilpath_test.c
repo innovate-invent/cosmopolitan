@@ -83,3 +83,13 @@ TEST(__is_evil_path, cont) {
   EXPECT_TRUE(__is_evil_path("\200"));
   EXPECT_FALSE(__is_evil_path("\200/hi"));
 }
+
+TEST(__is_evil_path, dots) {
+  EXPECT_FALSE(__is_evil_path("."));
+  EXPECT_FALSE(__is_evil_path(".."));
+  EXPECT_FALSE(__is_evil_path("x/."));
+  EXPECT_FALSE(__is_evil_path("x/.."));
+  EXPECT_FALSE(__is_evil_path("x/./"));
+  EXPECT_TRUE(__is_evil_path("x/y."));
+  EXPECT_TRUE(__is_evil_path("x/..."));
+}

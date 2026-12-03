@@ -36,11 +36,12 @@ bool __is_evil_path(const char *p) {
     --e;
   const char *c = e;
   while (c > p) {
-    int b = *--c;
-    if (b == '\n')
-      return true;
+    int b = c[-1];
     if (b == '/')
       break;
+    --c;
+    if (b == '\n')
+      return true;
   }
 
   // sys_open() on xnu doesn't allow malformed utf-8 but we check that
