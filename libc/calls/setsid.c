@@ -27,11 +27,9 @@
  * Creates session and sets the process group id.
  *
  * On Windows, this operation won't take effect until fork() or execve()
- * is called, which use CreateProcess(CREATE_NO_WINDOW) to ensure the
- * process won't be killed when the terminal closes. The process gets a
- * console of its own that isn't displayed, since some native programs,
- * such as PowerShell, do nothing at all without a console. It is meant
- * primarily to be used by daemon() which is the api that you want
+ * is called, which use CreateProcess(CREATE_NO_WINDOW|DETACHED_PROCESS)
+ * to ensure the process won't be killed when the terminal closes. It is
+ * meant primarily to be used by daemon() which is the api that you want
  *
  * @return new session id, or -1 w/ errno
  * @raise EPERM if already the leader
@@ -43,7 +41,7 @@ int setsid(void) {
   } else {
     // this ensures that second fork() call in daemon() will create a
     // process that will not be killed when the console window closes
-    __get_pib()->dwCreationFlags |= kNtCreateNoWindow;
+    __get_pib()->dwCreationFlags |= kNtCreateNoWindow | kNtDetachedProcess;
     rc = getpid();
   }
   STRACE("setsid() → %d% m", rc);

@@ -92,8 +92,17 @@ textwindows static int ntspawn2(struct NtSpawnArgs *a, struct SpawnBlock *sb) {
 
   // handle shebang
   size_t i = 0;  // represents space of sb->cmdline consumed
+  uint32_t dwCreationFlags = a->dwCreationFlags;
   if (p[0] == 'M' && p[1] == 'Z') {
     // it's a windows executable
+    //
+    // some native console programs, e.g. powershell, do nothing at all if
+    // they have no console, so after setsid() give those a hidden one. it
+    // isn't done for cosmo programs since once they have a console that's
+    // not the parent's, execve() can't create a process for the parent.
+    if ((dwCreationFlags & kNtDetachedProcess) &&
+        (got < 6 || memcmp(p, "MZqFpD", 6)))
+      dwCreationFlags &= ~kNtDetachedProcess;
   } else if (p[0] == '#' && p[1] == '!') {
     p += 2;
     // make sure we got a complete first line
@@ -188,7 +197,7 @@ textwindows static int ntspawn2(struct NtSpawnArgs *a, struct SpawnBlock *sb) {
     info.StartupInfo.cb = sizeof(info);
     if (ok) {
       if (CreateProcess(sb->path, sb->cmdline, 0, 0, true,
-                        a->dwCreationFlags | kNtCreateUnicodeEnvironment |
+                        dwCreationFlags | kNtCreateUnicodeEnvironment |
                             kNtExtendedStartupinfoPresent |
                             kNtInheritParentAffinity |
                             GetPriorityClass(GetCurrentProcess()),
