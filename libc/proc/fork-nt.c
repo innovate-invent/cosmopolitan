@@ -54,6 +54,7 @@
 #include "libc/nt/thunk/msabi.h"
 #include "libc/nt/winsock.h"
 #include "libc/proc/exitcode.internal.h"
+#include "libc/proc/inheritlock.internal.h"
 #include "libc/proc/proc.h"
 #include "libc/runtime/internal.h"
 #include "libc/runtime/runtime.h"
@@ -228,12 +229,18 @@ textwindows static int sys_fork_nt_parent(int child_pid, intptr_t hStopEvent) {
   };
   char16_t *cwd = sys_fork_nt_malloc(PATH_MAX * sizeof(char16_t));
   GetCurrentDirectory(PATH_MAX, cwd);
-  if (!CreateProcess(prog, 0, 0, 0, true,
-                     __get_pib()->dwCreationFlags | kNtCreateSuspended |
-                         kNtInheritParentAffinity |
-                         kNtCreateUnicodeEnvironment |
-                         GetPriorityClass(GetCurrentProcess()),
-                     0, cwd, &startinfo, &procinfo)) {
+  // the child inherits every inheritable handle, so keep execve() in our
+  // children from adding theirs meanwhile
+  int64_t hInheritLock = __inherit_lock(GetCurrentProcessId());
+  bool32 created = CreateProcess(prog, 0, 0, 0, true,
+                                 __get_pib()->dwCreationFlags |
+                                     kNtCreateSuspended |
+                                     kNtInheritParentAffinity |
+                                     kNtCreateUnicodeEnvironment |
+                                     GetPriorityClass(GetCurrentProcess()),
+                                 0, cwd, &startinfo, &procinfo);
+  __inherit_unlock(hInheritLock);
+  if (!created) {
     sys_fork_nt_free(cwd);
     STRACE("fork() %s() failed w/ %m %d", "CreateProcess", GetLastError());
     dll_make_first(&__proc.free, &proc->elem);
