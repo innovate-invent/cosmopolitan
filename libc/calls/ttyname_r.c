@@ -35,6 +35,8 @@
 #include "libc/sysv/pib.h"
 
 #define FIODGNAME 0x80106678  // freebsd
+#define XNU_F_GETPATH   50    // xnu
+#define XNU_MAXPATHLEN  1024  // xnu: size F_GETPATH writes up to
 
 static textwindows errno_t sys_ttyname_nt(int fd, char *buf, size_t size) {
   if (fd + 0u >= __get_pib()->fds.n)
@@ -82,6 +84,25 @@ static errno_t ttyname_linux(int fd, char *buf, size_t size) {
   return 0;
 }
 
+// clobbers errno
+static errno_t ttyname_xnu(int fd, char *buf, size_t size) {
+  struct stat st1, st2;
+  char path[XNU_MAXPATHLEN];
+  if (!isatty(fd))
+    return errno;
+  // F_GETPATH gives the path the descriptor's vnode was opened by, as in
+  // getcwd(); for a pseudoterminal that is its /dev/ttys entry.
+  if (__sys_fcntl(fd, XNU_F_GETPATH, (uintptr_t)path) == -1)
+    return errno;
+  if (stat(path, &st1) || fstat(fd, &st2))
+    return errno;
+  if (st1.st_dev != st2.st_dev || st1.st_ino != st2.st_ino)
+    return ENODEV;
+  if (strlcpy(buf, path, size) >= size)
+    return ERANGE;
+  return 0;
+}
+
 /**
  * Returns name of terminal.
  *
@@ -96,6 +117,8 @@ errno_t ttyname_r(int fd, char *buf, size_t size) {
     res = ttyname_linux(fd, buf, size);
   } else if (IsFreebsd()) {
     res = ttyname_freebsd(fd, buf, size);
+  } else if (IsXnu()) {
+    res = ttyname_xnu(fd, buf, size);
   } else if (IsWindows()) {
     res = sys_ttyname_nt(fd, buf, size);
   } else {
