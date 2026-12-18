@@ -17,8 +17,8 @@ struct statfs_xnu {
   uint32_t f_flags;         /* copy of mount exported flags */
   uint32_t f_fssubtype;     /* fs sub-type (flavor) */
   char f_fstypename[16];    /* fs type name */
-  char f_mntonname[4096];   /* directory on which mounted */
-  char f_mntfromname[4096]; /* mounted filesystem */
+  char f_mntonname[1024];   /* directory on which mounted (MAXPATHLEN) */
+  char f_mntfromname[1024]; /* mounted filesystem (MAXPATHLEN) */
   uint32_t f_flags_ext;     /* extended flags */
   uint32_t f_reserved[7];   /* For future use */
 };
