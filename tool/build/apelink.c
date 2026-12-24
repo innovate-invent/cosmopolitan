@@ -2088,8 +2088,8 @@ int main(int argc, char *argv[]) {
                     "' >&7\n"
                     "exec 7<&-\n");
       if (GetLoader(in->elf->e_machine, ~_HOSTXNU)) {
-        p = stpcpy(p, "fi\n");  // </GenerateScriptIfMachine>
         p = stpcpy(p, "exit\n");
+        p = stpcpy(p, "fi\n");  // </GenerateScriptIfMachine>
         p = stpcpy(p, "fi\n");  // </--assimilate>
       } else {
         p = stpcpy(p, "exec \"$o\" \"$@\"\n");
