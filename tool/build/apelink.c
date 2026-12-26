@@ -1158,7 +1158,7 @@ static char *FixupWordAsPrintf(char *p, uint64_t w) {
   unassert(READ32LE(p) == READ32LE("\\000"));
   do {
     *p++ = '\\';
-    *p++ = '0' + ((w & 0700) >> 6);
+    *p++ = '0' + ((w & 0300) >> 6);  // busybox stops before a 9th bit
     *p++ = '0' + ((w & 070) >> 3);
     *p++ = '0' + ((w & 07));
   } while ((w >>= 8));
