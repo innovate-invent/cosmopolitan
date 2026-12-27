@@ -150,6 +150,7 @@ int __getgr_a(const char *name, gid_t gid, struct group *gr, char **buf,
 			break;
 		}
 	}
+	fclose(f);
 done:
 	pthread_setcancelstate(cs, 0);
 	if (rv)
