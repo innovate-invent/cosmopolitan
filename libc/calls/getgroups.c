@@ -34,6 +34,8 @@ int getgroups(int size, uint32_t list[]) {
   int rc;
   if (IsLinux() || IsNetbsd() || IsOpenbsd() || IsFreebsd() || IsXnu()) {
     rc = sys_getgroups(size, list);
+  } else if (IsWindows()) {
+    rc = 0;  // getgid() is the only group we know of
   } else {
     rc = enosys();
   }

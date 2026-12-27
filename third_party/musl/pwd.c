@@ -220,6 +220,13 @@ __getpwent_a(FILE *f, struct passwd *pw, char **line, size_t *size,
 	return rv;
 }
 
+// Windows account names don't differ by case alone
+static bool
+__is_same_user(const char *x, const char *y)
+{
+	return !(IsWindows() ? strcasecmp : strcmp)(x, y);
+}
+
 int
 __getpw_a(const char *name, uid_t uid, struct passwd *pw, char **buf,
 	  size_t *size, struct passwd **res)
@@ -231,7 +238,7 @@ __getpw_a(const char *name, uid_t uid, struct passwd *pw, char **buf,
 	pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &cs);
 	if ((f = __fopen_passwd())) {
 		while (!(rv = __getpwent_a(f, pw, buf, size, res)) && *res) {
-			if ((name && !strcmp(name, (*res)->pw_name)) ||
+			if ((name && __is_same_user(name, (*res)->pw_name)) ||
 			    (!name && (*res)->pw_uid == uid)) {
 				break;
 			}

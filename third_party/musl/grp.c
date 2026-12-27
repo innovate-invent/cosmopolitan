@@ -27,8 +27,10 @@
 ╚─────────────────────────────────────────────────────────────────────────────*/
 #include "libc/calls/calls.h"
 #include "libc/calls/weirdtypes.h"
+#include "libc/dce.h"
 #include "libc/errno.h"
 #include "libc/mem/mem.h"
+#include "libc/stdio/append.h"
 #include "libc/stdio/stdio.h"
 #include "libc/str/str.h"
 #include "libc/sysv/consts/limits.h"
@@ -36,6 +38,29 @@
 #include "libc/runtime/runtime.h"
 #include "third_party/musl/passwd.h"
 __static_yoink("musl_libc_notice");
+
+/* Windows has no /etc/group. getgid() gives the current user a group of
+   their own there, numbered as the user is, so list just that one. */
+static char *__create_synthetic_group_file(void) {
+	char *res = 0;
+	char buf[1024];
+	struct passwd pw, *pwp;
+	if (!getpwuid_r(getuid(), &pw, buf, sizeof(buf), &pwp) && pwp)
+		appendf(&res, "%s:x:%d:\n", pw.pw_name, getgid());
+	return res;
+}
+
+static FILE *__fopen_group(void) {
+	FILE *f;
+	char *s;
+	if (!IsWindows())
+		return fopen("/etc/group", "rbe");
+	if (!(s = __create_synthetic_group_file()))
+		return 0;
+	if (!(f = fmemopen(s, strlen(s), "rbe")))
+		free(s);
+	return f;
+}
 
 static unsigned atou(char **s) {
 	unsigned x;
@@ -114,7 +139,7 @@ int __getgr_a(const char *name, gid_t gid, struct group *gr, char **buf,
 	int cs;
 	*res = 0;
 	pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &cs);
-	f = fopen("/etc/group", "rbe"); /* todo(jart): why does this leak? */
+	f = __fopen_group();
 	if (!f) {
 		rv = errno;
 		goto done;
@@ -180,7 +205,7 @@ int getgrouplist(const char *user, gid_t gid, gid_t *groups, int *ngroups) {
 	nlim = *ngroups;
 	if (nlim >= 1)
 		*groups++ = gid;
-	f = fopen("/etc/group", "rbe");
+	f = __fopen_group();
 	if (!f && errno != ENOENT && errno != ENOTDIR)
 		goto cleanup;
 	if (f) {
@@ -264,7 +289,7 @@ struct group *getgrent()
 	struct group *res;
 	size_t size = 0, nmem = 0;
 	if (!g_getgrent->f)
-		g_getgrent->f = fopen("/etc/group", "rbe");
+		g_getgrent->f = __fopen_group();
 	if (!g_getgrent->f)
 		return 0;
 	__getgrent_a(g_getgrent->f, &g_getgrent->gr, &g_getgrent->line, &size,
