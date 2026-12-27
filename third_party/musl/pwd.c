@@ -80,6 +80,28 @@ GetUserHomeDirectory(char *path, size_t size)
 	return len;
 }
 
+// adds the accounts in macOS's /etc/passwd, which has only those the system
+// uses, except for the current user, who has an entry already
+static void
+__append_system_accounts(char **res, const char *user)
+{
+	FILE *f;
+	char *line = 0;
+	size_t size = 0, userlen = user ? strlen(user) : 0;
+	if (!(f = fopen("/etc/passwd", "rbe")))
+		return;
+	while (getline(&line, &size, f) > 0) {
+		if (*line == '#')
+			continue;
+		if (user && !strncmp(line, user, userlen) &&
+		    line[userlen] == ':')
+			continue;
+		appends(res, line);
+	}
+	free(line);
+	fclose(f);
+}
+
 static char *
 __create_synthetic_passwd_file(void)
 {
@@ -110,12 +132,15 @@ __create_synthetic_passwd_file(void)
 		else
 			home = "/";
 	}
-	if (uid)
+	// MacOS lists root itself, in what __append_system_accounts() adds
+	if (uid && !IsXnu())
 		appendf(&res, "root:x:0:0:root:/root:%s\n", shell);
 	if (user && home) {
 		appendf(&res, "%s:x:%d:%d:%s:%s:%s\n",
 			user, uid, gid, user, home, shell);
 	}
+	if (IsXnu())
+		__append_system_accounts(&res, user);
 	return res;
 }
 
@@ -124,7 +149,7 @@ __fopen_passwd(void)
 {
 	FILE *f;
 	char *s;
-	// MacOS has a fake /etc/passwd file without any user details
+	// MacOS has a fake /etc/passwd file with only the system's accounts
 	// GetFileAttributes(u"\\etc\\passwd") takes 2 seconds sometimes
 	if (!IsXnu() && !IsWindows() && (f = fopen("/etc/passwd", "rbe")))
 		return f;
@@ -139,10 +164,14 @@ static unsigned
 atou(char **s)
 {
 	unsigned x;
+	bool neg;
+	// MacOS gives nobody the id -2
+	if ((neg = **s == '-'))
+		++*s;
 	for (x = 0; **s - '0' < 10U; ++*s) {
 		x = 10 * x + (**s - '0');
 	}
-	return x;
+	return neg ? -x : x;
 }
 
 int
