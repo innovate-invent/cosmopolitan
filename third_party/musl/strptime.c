@@ -27,6 +27,7 @@
 ╚─────────────────────────────────────────────────────────────────────────────*/
 #include "libc/fmt/conv.h"
 #include "libc/macros.h"
+#include "libc/stdckdint.h"
 #include "libc/str/str.h"
 #include "libc/ctype.h"
 #include "libc/str/langinfo.h"
@@ -39,6 +40,7 @@ char *strptime(const char *restrict s, const char *restrict f, struct tm *restri
 	const char *ex;
 	size_t len;
 	int want_century = 0, century = 0, relyear = 0;
+	int64_t secs;
 	while (*f) {
 		if (*f != '%') {
 			if (isspace(*f)) for (; *s && isspace(*s); s++);
@@ -158,11 +160,17 @@ char *strptime(const char *restrict s, const char *restrict f, struct tm *restri
 			if (!s) return 0;
 			break;
 		case 's':
-			/* Parse only. Effect on tm is unspecified
-			 * and presently no effect is implemented.. */
-			if (*s == '-') s++;
+			/* POSIX leaves the effect on tm unspecified. Set
+			 * it to the local time, as glibc and BSD do. */
+			neg = *s == '-';
+			if (neg) s++;
 			if (!isdigit(*s)) return 0;
-			while (isdigit(*s)) s++;
+			for (secs=0; isdigit(*s); s++) {
+				if (ckd_mul(&secs, secs, 10)) return 0;
+				if (ckd_add(&secs, secs, *s-'0')) return 0;
+			}
+			if (neg) secs = -secs;
+			if (!localtime_r(&secs, tm)) return 0;
 			break;
 		case 'S':
 			dest = &tm->tm_sec;

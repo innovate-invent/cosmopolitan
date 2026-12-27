@@ -98,3 +98,16 @@ TEST(iso8601, testSomethingHuge) {
 /*   ASSERT_STREQ("somethinghuge-01-01T00:00:00Z", */
 /*                FormatTime("%Y-%m-%dT%H:%M:%SZ", gmtime(&t))); */
 /* } */
+
+TEST(strptime, secondsSinceEpoch_setsLocalTime) {
+  struct tm tm = {0};
+  char *end = strptime("1557155086x", "%s", &tm);
+  ASSERT_NE(NULL, end);
+  ASSERT_STREQ("x", end);
+  ASSERT_STREQ("2019-05-06 08:04:46 PDT", FormatTime("%F %T %Z", &tm));
+  ASSERT_EQ(1557155086, mktime(&tm));
+  ASSERT_NE(NULL, strptime("-1", "%s", &tm));
+  ASSERT_STREQ("1969-12-31 15:59:59 PST", FormatTime("%F %T %Z", &tm));
+  ASSERT_EQ(NULL, strptime("99999999999999999999", "%s", &tm));
+  ASSERT_EQ(NULL, strptime("-", "%s", &tm));
+}
