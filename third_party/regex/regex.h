@@ -15,6 +15,7 @@ COSMOPOLITAN_C_START_
 
 #define REG_NOTBOL 1 /* ^ should not match beginning of string */
 #define REG_NOTEOL 2 /* $ should not match end of string */
+#define REG_STARTEND 4 /* pmatch[0] says which bytes to search */
 
 #define REG_OK       0
 #define REG_NOMATCH  1

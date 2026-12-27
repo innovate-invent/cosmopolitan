@@ -39,6 +39,64 @@ TEST(regex, test) {
   regfree(&rx);
 }
 
+TEST(regex, startEnd) {
+  regex_t rx;
+  regmatch_t m[2];
+  // a NUL is an ordinary character
+  EXPECT_EQ(REG_OK, regcomp(&rx, "t(.*)$", REG_EXTENDED));
+  m[0].rm_so = 0, m[0].rm_eo = 7;
+  EXPECT_EQ(REG_OK, regexec(&rx, "one\0two", 2, m, REG_STARTEND));
+  EXPECT_EQ(4, m[0].rm_so);
+  EXPECT_EQ(7, m[0].rm_eo);
+  EXPECT_EQ(5, m[1].rm_so);
+  EXPECT_EQ(REG_NOMATCH, regexec(&rx, "one\0two", 0, NULL, 0));
+  // offsets are from the start of the string, and nothing past the end counts
+  m[0].rm_so = 4, m[0].rm_eo = 6;
+  EXPECT_EQ(REG_OK, regexec(&rx, "one\0two", 2, m, REG_STARTEND));
+  EXPECT_EQ(4, m[0].rm_so);
+  EXPECT_EQ(6, m[0].rm_eo);
+  m[0].rm_so = 0, m[0].rm_eo = 4;
+  EXPECT_EQ(REG_NOMATCH, regexec(&rx, "one\0two", 0, m, REG_STARTEND));
+  regfree(&rx);
+  // neither anchor matches at a NUL
+  EXPECT_EQ(REG_OK, regcomp(&rx, "^t|e$", REG_EXTENDED));
+  m[0].rm_so = 0, m[0].rm_eo = 7;
+  EXPECT_EQ(REG_NOMATCH, regexec(&rx, "one\0two", 0, m, REG_STARTEND));
+  regfree(&rx);
+  // the empty range
+  EXPECT_EQ(REG_OK, regcomp(&rx, "^$", REG_EXTENDED));
+  m[0].rm_so = 3, m[0].rm_eo = 3;
+  EXPECT_EQ(REG_OK, regexec(&rx, "one", 1, m, REG_STARTEND));
+  EXPECT_EQ(3, m[0].rm_so);
+  EXPECT_EQ(3, m[0].rm_eo);
+  regfree(&rx);
+  // a character cut off by the end isn't read past it
+  EXPECT_EQ(REG_OK, regcomp(&rx, "→", REG_EXTENDED));
+  m[0].rm_so = 0, m[0].rm_eo = 2;
+  EXPECT_EQ(REG_NOMATCH, regexec(&rx, "→", 0, m, REG_STARTEND));
+  regfree(&rx);
+}
+
+TEST(regex, startEndBackReference) {
+  regex_t rx;
+  regmatch_t m[2];
+  EXPECT_EQ(REG_OK, regcomp(&rx, "\\(a.b\\)-\\1$", 0));
+  m[0].rm_so = 0, m[0].rm_eo = 9;
+  EXPECT_EQ(REG_OK, regexec(&rx, "\0\0a\0b-a\0b", 2, m, REG_STARTEND));
+  EXPECT_EQ(2, m[0].rm_so);
+  EXPECT_EQ(9, m[0].rm_eo);
+  EXPECT_EQ(2, m[1].rm_so);
+  EXPECT_EQ(5, m[1].rm_eo);
+  // the repeat differs after its NUL, then is cut off by the end
+  m[0].rm_so = 0, m[0].rm_eo = 9;
+  EXPECT_EQ(REG_NOMATCH,
+            regexec(&rx, "\0\0a\0b-a\0c", 0, m, REG_STARTEND));
+  m[0].rm_so = 0, m[0].rm_eo = 8;
+  EXPECT_EQ(REG_NOMATCH,
+            regexec(&rx, "\0\0a\0b-a\0b", 0, m, REG_STARTEND));
+  regfree(&rx);
+}
+
 TEST(regex, testDns) {
   regex_t rx;
   EXPECT_EQ(REG_OK, regcomp(&rx, "^[-._0-9A-Za-z]*$", REG_EXTENDED));

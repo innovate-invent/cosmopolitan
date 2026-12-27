@@ -73,14 +73,24 @@ tre_fill_pmatch(size_t nmatch, regmatch_t pmatch[], int cflags,
  from tre-match-utils.h
 ***********************************************************************/
 
+/* str_end is where the string stops with REG_STARTEND, which lets it hold
+   NULs, or NULL if it stops at the first NUL. The end reads as a NUL. */
 #define GET_NEXT_WCHAR() do {                                                 \
     prev_c = next_c; pos += pos_add_next;                                     \
-    if ((pos_add_next = mbtowc(&next_c, str_byte, MB_LEN_MAX)) <= 0) {        \
+    if (str_end && str_byte >= str_end) {                                     \
+        next_c = 0;                                                           \
+        pos_add_next = 1;                                                     \
+    } else if ((pos_add_next = mbtowc(&next_c, str_byte,                      \
+                                      tre_bytes_left(str_byte, str_end)))     \
+               <= 0) {                                                        \
         if (pos_add_next < 0) { ret = REG_NOMATCH; goto error_exit; }         \
         else pos_add_next++;                                                  \
     }                                                                         \
     str_byte += pos_add_next;                                                 \
   } while (0)
+
+/* Whether next_c is the end of the string and not a NUL within it. */
+#define AT_END() (str_end ? str_byte > str_end : !next_c)
 
 #define IS_WORD_CHAR(c)	 ((c) == L'_' || tre_isalnum(c))
 
@@ -89,17 +99,17 @@ tre_fill_pmatch(size_t nmatch, regmatch_t pmatch[], int cflags,
     && (pos > 0 || reg_notbol)						      \
     && (prev_c != L'\n' || !reg_newline))				      \
    || ((assertions & ASSERT_AT_EOL)					      \
-       && (next_c != L'\0' || reg_noteol)				      \
+       && (!AT_END() || reg_noteol)					      \
        && (next_c != L'\n' || !reg_newline))				      \
    || ((assertions & ASSERT_AT_BOW)					      \
        && (IS_WORD_CHAR(prev_c) || !IS_WORD_CHAR(next_c)))	              \
    || ((assertions & ASSERT_AT_EOW)					      \
        && (!IS_WORD_CHAR(prev_c) || IS_WORD_CHAR(next_c)))		      \
    || ((assertions & ASSERT_AT_WB)					      \
-       && (pos != 0 && next_c != L'\0'					      \
+       && (pos != 0 && !AT_END()					      \
 	   && IS_WORD_CHAR(prev_c) == IS_WORD_CHAR(next_c)))		      \
    || ((assertions & ASSERT_AT_WB_NEG)					      \
-       && (pos == 0 || next_c == L'\0'					      \
+       && (pos == 0 || AT_END()						      \
 	   || IS_WORD_CHAR(prev_c) != IS_WORD_CHAR(next_c))))
 
 #define CHECK_CHAR_CLASSES(trans_i, tnfa, eflags)                             \
@@ -116,6 +126,15 @@ tre_fill_pmatch(size_t nmatch, regmatch_t pmatch[], int cflags,
 
 
 
+
+/* Returns how many bytes a character at `str_byte' may take. */
+static inline size_t
+tre_bytes_left(const char *str_byte, const char *str_end)
+{
+  if (str_end && str_end - str_byte < MB_LEN_MAX)
+    return str_end - str_byte;
+  return MB_LEN_MAX;
+}
 
 /* Returns 1 if `t1' wins `t2', 0 otherwise. */
 static int
@@ -191,7 +210,7 @@ typedef struct {
 
 static reg_errcode_t
 tre_tnfa_run_parallel(const tre_tnfa_t *tnfa, const void *string,
-		      regoff_t *match_tags, int eflags,
+		      const char *str_end, regoff_t *match_tags, int eflags,
 		      regoff_t *match_end_ofs)
 {
   /* State variables required by GET_NEXT_WCHAR. */
@@ -342,7 +361,7 @@ tre_tnfa_run_parallel(const tre_tnfa_t *tnfa, const void *string,
 	}
 
       /* Check for end of string. */
-      if (!next_c) break;
+      if (AT_END()) break;
 
       GET_NEXT_WCHAR();
 
@@ -614,7 +633,8 @@ typedef struct tre_backtrack_struct {
 
 static reg_errcode_t
 tre_tnfa_run_backtrack(const tre_tnfa_t *tnfa, const void *string,
-		       regoff_t *match_tags, int eflags, regoff_t *match_end_ofs)
+		       const char *str_end, regoff_t *match_tags, int eflags,
+		       regoff_t *match_end_ofs)
 {
   /* State variables required by GET_NEXT_WCHAR. */
   tre_char_t prev_c = 0, next_c = 0;
@@ -805,7 +825,13 @@ tre_tnfa_run_backtrack(const tre_tnfa_t *tnfa, const void *string,
 	  eo = pmatch[bt].rm_eo;
 	  bt_len = eo - so;
 
-	  result = strncmp((const char*)string + so, str_byte - 1,
+	  if (!str_end)
+	    result = strncmp((const char*)string + so, str_byte - 1,
+				 (size_t)bt_len);
+	  else if (str_end - (str_byte - 1) < bt_len)
+	    result = 1;
+	  else
+	    result = memcmp((const char*)string + so, str_byte - 1,
 				 (size_t)bt_len);
 
 	  if (result == 0)
@@ -834,7 +860,7 @@ tre_tnfa_run_backtrack(const tre_tnfa_t *tnfa, const void *string,
       else
 	{
 	  /* Check for end of string. */
-	  if (next_c == L'\0')
+	  if (AT_END())
 		goto backtrack;
 
 	  /* Read the next character. */
@@ -908,7 +934,7 @@ tre_tnfa_run_backtrack(const tre_tnfa_t *tnfa, const void *string,
 	    {
 	      /* Try starting from a later position in the input string. */
 	      /* Check for end of string. */
-	      if (next_c == L'\0')
+	      if (AT_END())
 		    {
 		      break;
 		    }
@@ -1018,8 +1044,14 @@ tre_fill_pmatch(size_t nmatch, regmatch_t pmatch[], int cflags,
 /**
  * Executes regular expression.
  *
+ * With REG_STARTEND, only the bytes of `string` from `pmatch[0].rm_so` up
+ * to `pmatch[0].rm_eo` are searched. They may include NULs, and needn't be
+ * followed by one. `^` matches at the first unless REG_NOTBOL is given.
+ * `pmatch` is read even if `nmatch` is zero, and the offsets returned are
+ * from the start of `string`.
+ *
  * @param preg is state object previously made by regcomp()
- * @param eflags can have REG_NOTBOL, REG_NOTEOL
+ * @param eflags can have REG_NOTBOL, REG_NOTEOL, REG_STARTEND
  * @return 0 or REG_NOMATCH
  */
 int
@@ -1028,7 +1060,14 @@ regexec(const regex_t *restrict preg, const char *restrict string,
 {
   tre_tnfa_t *tnfa = (void *)preg->TRE_REGEX_T_FIELD;
   reg_errcode_t status;
-  regoff_t *tags = NULL, eo;
+  regoff_t *tags = NULL, eo, start = 0;
+  const char *str_end = NULL;
+  if (eflags & REG_STARTEND)
+    {
+      start = pmatch[0].rm_so;
+      str_end = string + pmatch[0].rm_eo;
+      string += start;
+    }
   if (tnfa->cflags & REG_NOSUB) nmatch = 0;
   if (tnfa->num_tags > 0 && nmatch > 0)
     {
@@ -1041,17 +1080,27 @@ regexec(const regex_t *restrict preg, const char *restrict string,
   if (tnfa->have_backrefs)
     {
       /* The regex has back references, use the backtracking matcher. */
-      status = tre_tnfa_run_backtrack(tnfa, string, tags, eflags, &eo);
+      status = tre_tnfa_run_backtrack(tnfa, string, str_end, tags, eflags,
+				      &eo);
     }
   else
     {
       /* Exact matching, no back references, use the parallel matcher. */
-      status = tre_tnfa_run_parallel(tnfa, string, tags, eflags, &eo);
+      status = tre_tnfa_run_parallel(tnfa, string, str_end, tags, eflags,
+				     &eo);
     }
 
   if (status == REG_OK)
     /* A match was found, so fill the submatch registers. */
-    tre_fill_pmatch(nmatch, pmatch, tnfa->cflags, tnfa, tags, eo);
+    {
+      tre_fill_pmatch(nmatch, pmatch, tnfa->cflags, tnfa, tags, eo);
+      for (size_t i = 0; start && i < nmatch; i++)
+	if (pmatch[i].rm_so != -1)
+	  {
+	    pmatch[i].rm_so += start;
+	    pmatch[i].rm_eo += start;
+	  }
+    }
   if (tags)
     xfree(tags);
   return status;
