@@ -38,7 +38,22 @@
  */
 int unmount(const char *target, int flags) {
   int rc;
-  rc = sys_unmount(target, flags);
+  // the same call as sys_unmount(), but numbered for linux on arm64 too
+  rc = sys_umount2(target, flags);
   STRACE("unmount(%#s, %#x) → %d% m", target, flags, rc);
   return rc;
+}
+
+/**
+ * Unmounts file system, under the name Linux gives unmount().
+ */
+int umount2(const char *target, int flags) {
+  return unmount(target, flags);
+}
+
+/**
+ * Unmounts file system, without flags.
+ */
+int umount(const char *target) {
+  return unmount(target, 0);
 }

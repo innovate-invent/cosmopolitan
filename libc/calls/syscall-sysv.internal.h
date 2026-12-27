@@ -117,6 +117,7 @@ i32 sys_truncate(const char *, u64, u64);
 i32 sys_uname(void *);
 i32 sys_unlink(const char *);
 i32 sys_unlinkat(i32, const char *, i32);
+i32 sys_umount2(const char *, i32);
 i32 sys_unmount(const char *, i32);
 i32 sys_unveil(const char *, const char *);
 i64 __sys_ptrace(i32, i32, i64, long *);
