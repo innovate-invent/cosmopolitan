@@ -226,6 +226,8 @@ struct rtmsg {
 #define RTPROT_KERNEL   2
 #define RTPROT_BOOT     3
 #define RTPROT_STATIC   4
+#define RTPROT_RA       9
+#define RTPROT_DHCP     16
 
 #define RT_SCOPE_UNIVERSE 0
 #define RT_SCOPE_SITE     200
@@ -284,6 +286,25 @@ struct rtmsg {
 #define RTAX_CC_ALGO            16
 #define RTAX_FASTOPEN_NO_COOKIE 17
 #define RTAX_MAX                RTAX_FASTOPEN_NO_COOKIE
+
+/* One way of a route with several, in RTA_MULTIPATH. */
+struct rtnexthop {
+  uint16_t rtnh_len;
+  uint8_t rtnh_flags; /* RTNH_F_xxx */
+  uint8_t rtnh_hops;  /* weight, less one */
+  int32_t rtnh_ifindex;
+};
+
+#define RTNH_ALIGNTO     4
+#define RTNH_ALIGN(len)  (((len) + RTNH_ALIGNTO - 1) & ~(RTNH_ALIGNTO - 1))
+#define RTNH_LENGTH(len) (RTNH_ALIGN(sizeof(struct rtnexthop)) + (len))
+#define RTNH_DATA(rtnh)  ((struct rtattr *)(((char *)(rtnh)) + RTNH_LENGTH(0)))
+#define RTNH_NEXT(rtnh) \
+  ((struct rtnexthop *)(((char *)(rtnh)) + RTNH_ALIGN((rtnh)->rtnh_len)))
+#define RTNH_OK(rtnh, len)                                  \
+  ((len) >= (int)sizeof(struct rtnexthop) &&                \
+   (rtnh)->rtnh_len >= sizeof(struct rtnexthop) &&          \
+   (int)(rtnh)->rtnh_len <= (len))
 
 struct rta_cacheinfo {
   uint32_t rta_clntref;
