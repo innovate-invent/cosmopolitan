@@ -17,6 +17,7 @@
 │ PERFORMANCE OF THIS SOFTWARE.                                                │
 ╚─────────────────────────────────────────────────────────────────────────────*/
 #include "libc/calls/syscall-sysv.internal.h"
+#include "libc/calls/syscall_support-sysv.internal.h"
 #include "libc/calls/termios.h"
 #include "libc/dce.h"
 #include "libc/errno.h"
@@ -42,7 +43,9 @@ int posix_openpt(int flags) {
   } else if (IsOpenbsd()) {
     rc = sys_openat(AT_FDCWD, "/dev/ptm", flags, 0);
   } else if (IsFreebsd()) {
-    rc = sys_posix_openpt(flags);
+    // unlike sys_openat(), this takes the system's own flags
+    if ((rc = __xoflags(flags)) != -1)
+      rc = sys_posix_openpt(rc);
     if (rc == -1 && errno == ENOSPC)
       errno = EAGAIN;
   } else {
