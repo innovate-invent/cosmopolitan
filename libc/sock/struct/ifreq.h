@@ -24,8 +24,12 @@ struct ifreq {
     struct sockaddr ifru_dstaddr;   /* SIOCGIFDSTADDR */
     struct sockaddr ifru_netmask;   /* SIOCGIFNETMASK */
     struct sockaddr ifru_broadaddr; /* SIOCGIFBRDADDR */
+    struct sockaddr ifru_hwaddr;    /* SIOCGIFHWADDR */
     short ifru_flags;               /* SIOCGIFFLAGS */
-    int ifru_ivalue;                /* todo(jart) */
+    int ifru_ivalue;                /* SIOCGIFINDEX, SIOCGIFTXQLEN, etc. */
+    int ifru_mtu;                   /* SIOCGIFMTU */
+    char ifru_newname[IFNAMSIZ];    /* SIOCSIFNAME */
+    void *ifru_data;                /* for use by interface */
     char ifru_pad[24];              /* ifru_map is the largest, just pad */
   } ifr_ifru;
 };
@@ -36,7 +40,13 @@ struct ifreq {
 #define ifr_broadaddr ifr_ifru.ifru_broadaddr /* broadcast address */
 #define ifr_dstaddr   ifr_ifru.ifru_dstaddr   /* destination address */
 #define ifr_flags     ifr_ifru.ifru_flags     /* flags */
-#define ifr_ifindex   ifr_ifru.ifru_ivalue
+#define ifr_hwaddr    ifr_ifru.ifru_hwaddr    /* hardware address */
+#define ifr_ifindex   ifr_ifru.ifru_ivalue    /* interface index */
+#define ifr_metric    ifr_ifru.ifru_ivalue    /* metric */
+#define ifr_qlen      ifr_ifru.ifru_ivalue    /* transmit queue length */
+#define ifr_mtu       ifr_ifru.ifru_mtu       /* mtu */
+#define ifr_newname   ifr_ifru.ifru_newname   /* new name */
+#define ifr_data      ifr_ifru.ifru_data      /* for use by interface */
 
 #define ifr6_addr      ifr_ifru.in6.ifr6_addr      /* IP6 Addr */
 #define ifr6_scope     ifr_ifru.in6.ifr6_scope     /* IP6 Addr scope */

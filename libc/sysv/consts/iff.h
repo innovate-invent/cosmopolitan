@@ -38,4 +38,9 @@ COSMOPOLITAN_C_END_
 #define IFF_RUNNING     IFF_RUNNING
 #define IFF_SLAVE       IFF_SLAVE
 
+/* only in netlink's ifinfomsg::ifi_flags */
+#define IFF_LOWER_UP 0x10000
+#define IFF_DORMANT  0x20000
+#define IFF_ECHO     0x40000
+
 #endif /* COSMOPOLITAN_LIBC_SYSV_CONSTS_IFF_H_ */

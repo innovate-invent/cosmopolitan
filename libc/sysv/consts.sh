@@ -549,7 +549,7 @@ syscon	af	AF_INET6				10			10			30			30			28			24			24			23
 syscon	af	AF_IPX					4			4			23			23			23			23			23			6			# bsd consensus
 syscon	af	AF_APPLETALK				5			5			0x10			0x10			0x10			0x10			0x10			0x10			# bsd consensus
 syscon	af	AF_ROUTE				16			16			17			17			17			17			34			-1			# bsd consensus
-syscon	af	AF_LINK					-1			-1			18			18			18			18			18			-1
+syscon	af	AF_LINK					-1			-1			18			18			18			18			18			33
 syscon	af	AF_SNA					22			22			11			11			11			11			11			11			# bsd consensus
 syscon	af	AF_FILE					1			1			-1			-1			-1			-1			-1			-1
 syscon	af	AF_AX25					3			3			-1			-1			-1			-1			-1			-1
@@ -561,8 +561,8 @@ syscon	af	AF_ROSE					11			11			-1			-1			-1			-1			-1			-1
 syscon	af	AF_NETBEUI				13			13			-1			-1			-1			-1			-1			-1
 syscon	af	AF_SECURITY				14			14			-1			-1			-1			-1			-1			-1
 syscon	af	AF_KEY					15			15			-1			-1			-1			30			-1			-1
-syscon	af	AF_NETLINK				16			16			-1			-1			-1			-1			-1			-1
-syscon	af	AF_PACKET				17			17			-1			-1			-1			-1			-1			-1
+syscon	af	AF_NETLINK				16			16			-1			-1			38			-1			-1			-1			# freebsd 13.2+
+syscon	af	AF_PACKET				17			17			18			18			18			18			18			33			# link layer addresses; same as AF_LINK on bsd and nt
 syscon	af	AF_ASH					18			18			-1			-1			-1			-1			-1			-1
 syscon	af	AF_ECONET				19			19			-1			-1			-1			-1			-1			-1
 syscon	af	AF_ATMSVC				20			20			-1			-1			-1			-1			-1			-1
@@ -619,7 +619,7 @@ syscon	pf	PF_IUCV					0x20			0x20			0			0			0			0			0			0
 syscon	pf	PF_KCM					41			41			0			0			0			0			0			0
 syscon	pf	PF_LLC					26			26			0			0			0			0			0			0
 syscon	pf	PF_NETBEUI				13			13			0			0			0			0			0			0
-syscon	pf	PF_NETLINK				0x10			0x10			0			0			0			0			0			0
+syscon	pf	PF_NETLINK				0x10			0x10			0			0			38			0			0			0
 syscon	pf	PF_NETROM				6			6			0			0			0			0			0			0
 syscon	pf	PF_NFC					39			39			0			0			0			0			0			0
 syscon	pf	PF_PACKET				17			17			0			0			0			0			0			0
