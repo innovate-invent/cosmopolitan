@@ -54,13 +54,17 @@ static errno_t ttyname_freebsd(int fd, char *buf, size_t size) {
     int len;
     void *buf;
   } fg;
-  fg.buf = buf;
-  fg.len = size;
-  if (sys_ioctl(fd, FIODGNAME, &fg) != -1) {
+  // any device has a name, so ask first if it's a terminal
+  if (!isatty(fd))
+    return errno;
+  // the name is given without its directory
+  if (strlcpy(buf, "/dev/", size) >= size)
+    return ERANGE;
+  fg.buf = buf + 5;
+  fg.len = size - 5;
+  if (sys_ioctl(fd, FIODGNAME, &fg) != -1)
     return 0;
-  } else {
-    return ENOTTY;
-  }
+  return errno == EINVAL ? ERANGE : errno;
 }
 
 // clobbers errno
