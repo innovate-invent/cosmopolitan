@@ -1,6 +1,7 @@
 #ifndef COSMOPOLITAN_LIBC_NT_IPHLPAPI_H_
 #define COSMOPOLITAN_LIBC_NT_IPHLPAPI_H_
 #include "libc/nt/struct/ipadapteraddresses.h"
+#include "libc/nt/struct/mibifrow2.h"
 COSMOPOLITAN_C_START_
 /*                            ░░░░
                        ▒▒▒░░░▒▒▒▒▒▒▒▓▓▓░
@@ -30,6 +31,7 @@ COSMOPOLITAN_C_START_
 uint32_t GetAdaptersAddresses(uint32_t Family, uint32_t Flags, void *Reserved,
                               struct NtIpAdapterAddresses *AdapterAddresses,
                               uint32_t *SizePointer);
+uint32_t GetIfEntry2(struct NtMibIfRow2 *inout_Row);
 
 COSMOPOLITAN_C_END_
 #endif /* COSMOPOLITAN_LIBC_NT_IPHLPAPI_H_ */

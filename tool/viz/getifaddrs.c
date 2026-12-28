@@ -42,7 +42,9 @@
    flags: IFF_UP IFF_LOOPBACK IFF_RUNNING */
 
 const char *sockaddr2str(const struct sockaddr *sa, char *buf, size_t size) {
-  if (sa->sa_family == AF_INET) {
+  if (!sa) {
+    return 0;
+  } else if (sa->sa_family == AF_INET) {
     return inet_ntop(AF_INET, &(((const struct sockaddr_in *)sa)->sin_addr),
                      buf, size);
   } else if (sa->sa_family == AF_INET6) {
@@ -65,6 +67,18 @@ int main(int argc, char *argv[]) {
   // print network interface list
   for (struct ifaddrs *ifa = ifaddrs; ifa; ifa = ifa->ifa_next) {
     tinyprint(1, ifa->ifa_name, "\n", NULL);
+
+    if (ifa->ifa_addr->sa_family == AF_PACKET) {
+      char num[21];
+      struct cosmo_ifdata *ifd = ifa->ifa_data;
+      tinyprint(1, "name: ", ifd->ifd_fullname, "\n", NULL);
+      FormatUint32(num, ifd->ifd_mtu);
+      tinyprint(1, "mtu: ", num, "\n", NULL);
+      FormatUint64(num, ifd->ifd_rx_bytes);
+      tinyprint(1, "received: ", num, " bytes\n", NULL);
+      FormatUint64(num, ifd->ifd_tx_bytes);
+      tinyprint(1, "sent: ", num, " bytes\n", NULL);
+    }
 
     char buf[128];
     if (sockaddr2str(ifa->ifa_addr, buf, sizeof(buf))) {

@@ -70,6 +70,7 @@ o/$(MODE)/test/libc/sock/setsockopt_test.runs		\
 o/$(MODE)/test/libc/sock/sendfile_test.runs		\
 o/$(MODE)/test/libc/sock/poll_test.runs			\
 o/$(MODE)/test/libc/sock/pollfd_test.runs		\
+o/$(MODE)/test/libc/sock/getifaddrs_test.runs		\
 o/$(MODE)/test/libc/sock/getpeername_test.runs:		\
 		private .PLEDGE = inet
 

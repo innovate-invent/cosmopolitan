@@ -656,6 +656,7 @@ imp	'GetAdaptersInfo'					GetAdaptersInfo						iphlpapi	2
 imp	'GetBestInterface'					GetBestInterface					iphlpapi	2
 imp	'GetBestInterfaceEx'					GetBestInterfaceEx					iphlpapi	2
 imp	'GetBestRoute'						GetBestRoute						iphlpapi	3
+imp	'GetIfEntry2'						GetIfEntry2						iphlpapi	1
 imp	'GetNumberOfInterfaces'					GetNumberOfInterfaces					iphlpapi	1
 imp	'GetTcpTable'						GetTcpTable						iphlpapi	3
 imp	'GetTcpTable2'						GetTcpTable2						iphlpapi	3

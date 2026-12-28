@@ -20,41 +20,20 @@
 #include "libc/calls/calls.h"
 #include "libc/calls/syscall-sysv.internal.h"
 #include "libc/dce.h"
+#include "libc/errno.h"
 #include "libc/limits.h"
 #include "libc/mem/mem.h"
+#include "libc/sock/ifaddrs.internal.h"
 #include "libc/sock/sock.h"
 #include "libc/sock/struct/ifconf.h"
 #include "libc/sock/struct/ifreq.h"
 #include "libc/sock/struct/sockaddr6.h"
-#include "libc/stdio/stdio.h"
 #include "libc/str/str.h"
 #include "libc/sysv/consts/af.h"
 #include "libc/sysv/consts/iff.h"
 #include "libc/sysv/consts/o.h"
 #include "libc/sysv/consts/sio.h"
 #include "libc/sysv/consts/sock.h"
-
-struct IfAddr {
-  struct ifaddrs ifaddrs;
-  char name[IFNAMSIZ];
-  struct sockaddr_in addr;
-  struct sockaddr_in netmask;
-  struct sockaddr_in bstaddr;
-};
-
-struct IfAddr6Info {
-  int addr_scope;
-  int addr_flags;
-};
-
-struct IfAddr6 {
-  struct ifaddrs ifaddrs;
-  char name[IFNAMSIZ];
-  struct sockaddr_in6 addr;
-  struct sockaddr_in6 netmask;
-  struct sockaddr_in6 bstaddr;  // unused
-  struct IfAddr6Info info;
-};
 
 /**
  * Frees network interface address list.
@@ -136,113 +115,120 @@ static int getifaddrs_linux_ip6(struct ifconf *conf) {
 }
 
 /**
+ * Lists addresses using ioctl(), which leaves out interfaces themselves,
+ * and any IPv6 addresses on systems other than Linux.
+ */
+static int getifaddrs_ioctl(struct IfAddrList *list) {
+  int fd;
+  int rc = -1;
+  char *data;
+  size_t size = 16384;
+  if ((fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0)) == -1)
+    return -1;
+  if ((data = malloc(size))) {
+    struct ifconf conf;
+    conf.ifc_buf = data;
+    conf.ifc_len = size;
+    if (!(rc = ioctl(fd, SIOCGIFCONF, &conf))) {
+      if (IsLinux()) {
+        int e = errno;
+        struct ifconf confl6;
+        confl6.ifc_buf = data + conf.ifc_len;
+        confl6.ifc_len = size - conf.ifc_len;
+        if (!getifaddrs_linux_ip6(&confl6)) {
+          conf.ifc_len += confl6.ifc_len;
+        } else {
+          errno = e;  // ipv6 is disabled
+        }
+      }
+      for (struct ifreq *ifr = (struct ifreq *)data;
+           (char *)ifr < data + conf.ifc_len; ++ifr) {
+        struct IfAddr *ifa;
+        struct ifreq req = *ifr;
+        int family = ifr->ifr_addr.sa_family;
+        unsigned flags = 0;
+        if (family != AF_INET && family != AF_INET6)
+          continue;
+        if (!ioctl(fd, SIOCGIFFLAGS, &req))
+          flags = (uint16_t)req.ifr_flags;
+        if (!(ifa = __ifaddrs_add(list, ifr->ifr_name, flags))) {
+          rc = -1;
+          break;
+        }
+        if (family == AF_INET6) {
+          __ifaddrs_set_ip(&ifa->addr, AF_INET6, &ifr->ifr6_addr);
+          __ifaddrs_set_netmask(ifa, ifr->ifr6_prefixlen);
+          __ifaddrs_set_ip6(ifa, ifr->ifr6_ifindex, ifr->ifr6_flags);
+          continue;
+        }
+        memcpy(&ifa->addr.in, &ifr->ifr_addr, sizeof(struct sockaddr_in));
+        req = *ifr;
+        if (!ioctl(fd, SIOCGIFNETMASK, &req)) {
+          memcpy(&ifa->netmask.in, &req.ifr_addr, sizeof(struct sockaddr_in));
+          ifa->ifaddrs.ifa_netmask = &ifa->netmask.sa;
+        }
+        unsigned long op = 0;
+        if (flags & IFF_BROADCAST) {
+          op = SIOCGIFBRDADDR;
+        } else if (flags & IFF_POINTOPOINT) {
+          op = SIOCGIFDSTADDR;
+        }
+        req = *ifr;
+        if (op && !ioctl(fd, op, &req)) {
+          memcpy(&ifa->dstaddr.in, &req.ifr_addr, sizeof(struct sockaddr_in));
+          ifa->ifaddrs.ifa_broadaddr = &ifa->dstaddr.sa;
+        }
+      }
+    }
+    free(data);
+  }
+  close(fd);
+  return rc;
+}
+
+/**
  * Gets network interface address list.
  *
+ * On Linux, XNU, FreeBSD, and Windows, there's an entry for each interface,
+ * whose `ifa_addr` is a `struct sockaddr_ll` with the AF_PACKET family, and
+ * whose `ifa_data` is a `struct cosmo_ifdata`. Entries for addresses come
+ * after the one for their interface, though not always right after it, and
+ * have the same name unless they were given a label. A Linux system that forbids netlink,
+ * such as Android, has the addresses alone.
+ *
+ * On Windows, `ifa_name` is a short version of the adapter's name, because
+ * it's limited to `IFNAMSIZ`; see `cosmo_ifdata::ifd_fullname`.
+ *
+ * @param out_ifpp receives list to be passed to freeifaddrs()
  * @return 0 on success, or -1 w/ errno
  * @see tool/viz/getifaddrs.c for example code
  */
 int getifaddrs(struct ifaddrs **out_ifpp) {
-  // printf("%d\n", sizeof(struct ifreq));
-  int rc = -1;
-  int fd;
-  if ((fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0)) != -1) {
-    char *data;
-    size_t size;
-    if ((data = malloc((size = 16384)))) {
-      struct ifconf conf;
-      conf.ifc_buf = data;
-      conf.ifc_len = size;
-      if (!ioctl(fd, SIOCGIFCONF, &conf)) {
-        if (IsLinux()) {
-          struct ifconf confl6;
-          confl6.ifc_buf = data + conf.ifc_len;
-          confl6.ifc_len = size - conf.ifc_len;
-          if ((rc = getifaddrs_linux_ip6(&confl6)))
-            return rc;
-          conf.ifc_len += confl6.ifc_len;
-        }
-
-        struct ifaddrs *res = 0;
-        for (struct ifreq *ifr = (struct ifreq *)data;
-             (char *)ifr < data + conf.ifc_len; ++ifr) {
-          uint16_t family = ifr->ifr_addr.sa_family;
-          if (family == AF_INET) {
-            struct IfAddr *addr;
-            if ((addr = calloc(1, sizeof(struct IfAddr)))) {
-              memcpy(addr->name, ifr->ifr_name, IFNAMSIZ);
-              addr->ifaddrs.ifa_name = addr->name;
-              memcpy(&addr->addr, &ifr->ifr_addr, sizeof(struct sockaddr_in));
-              addr->ifaddrs.ifa_addr = (struct sockaddr *)&addr->addr;
-              addr->ifaddrs.ifa_netmask = (struct sockaddr *)&addr->netmask;
-              if (!ioctl(fd, SIOCGIFFLAGS, ifr)) {
-                addr->ifaddrs.ifa_flags = ifr->ifr_flags;
-              }
-              if (!ioctl(fd, SIOCGIFNETMASK, ifr)) {
-                memcpy(&addr->netmask, &ifr->ifr_addr,
-                       sizeof(struct sockaddr_in));
-              }
-              unsigned long op;
-              if (addr->ifaddrs.ifa_flags & IFF_BROADCAST) {
-                op = SIOCGIFBRDADDR;
-              } else if (addr->ifaddrs.ifa_flags & IFF_POINTOPOINT) {
-                op = SIOCGIFDSTADDR;
-              } else {
-                op = 0;
-              }
-              if (op && !ioctl(fd, op, ifr)) {
-                memcpy(&addr->bstaddr, &ifr->ifr_addr,
-                       sizeof(struct sockaddr_in));
-                addr->ifaddrs.ifa_broadaddr =  // is union'd w/ ifu_dstaddr
-                    (struct sockaddr *)&addr->bstaddr;
-              }
-              addr->ifaddrs.ifa_next = res;
-              res = (struct ifaddrs *)addr;
-            }
-          } else if (family == AF_INET6) {
-            struct IfAddr6 *addr6;
-            if ((addr6 = calloc(1, sizeof(struct IfAddr6)))) {
-              addr6->ifaddrs.ifa_name = addr6->name;
-              addr6->ifaddrs.ifa_addr = (struct sockaddr *)&addr6->addr;
-              addr6->ifaddrs.ifa_netmask = (struct sockaddr *)&addr6->netmask;
-              addr6->ifaddrs.ifa_broadaddr = (struct sockaddr *)&addr6->bstaddr;
-              addr6->ifaddrs.ifa_data = (void *)&addr6->info;
-
-              memcpy(&addr6->name, &ifr->ifr_name, IFNAMSIZ);
-              addr6->info.addr_flags = ifr->ifr6_flags;
-              addr6->info.addr_scope = ifr->ifr6_scope;
-
-              addr6->addr.sin6_family = AF_INET6;
-              addr6->addr.sin6_port = 0;
-              addr6->addr.sin6_flowinfo = 0;
-              addr6->addr.sin6_scope_id = ifr->ifr6_ifindex;
-              memcpy(&addr6->addr.sin6_addr, &ifr->ifr6_addr,
-                     sizeof(struct in6_addr));
-
-              addr6->netmask.sin6_family = AF_INET6;
-              addr6->netmask.sin6_port = 0;
-              addr6->netmask.sin6_flowinfo = 0;
-              addr6->addr.sin6_scope_id = ifr->ifr6_ifindex;
-              memcpy(&addr6->netmask.sin6_addr, &ifr->ifr6_addr,
-                     sizeof(struct in6_addr));
-              *((uint128_t *)&(addr6->netmask.sin6_addr)) &=
-                  (UINT128_MAX >> ifr->ifr6_prefixlen);
-
-              if (!ioctl(fd, SIOCGIFFLAGS, ifr)) {
-                addr6->ifaddrs.ifa_flags = ifr->ifr_flags;
-              }
-
-              bzero(&addr6->bstaddr, sizeof(struct sockaddr_in6));
-              addr6->ifaddrs.ifa_next = res;
-              res = (struct ifaddrs *)addr6;
-            }
-          }
-        }
-        *out_ifpp = res;
-        rc = 0;
-      }
-      free(data);
-    }
-    close(fd);
+  int rc;
+  int e = errno;
+  struct IfAddrList list = {0};
+  if (IsLinux()) {
+    rc = __getifaddrs_linux(&list);
+  } else if (IsXnu() || IsFreebsd()) {
+    rc = __getifaddrs_bsd(&list);
+#ifdef __x86_64__
+  } else if (IsWindows()) {
+    rc = __getifaddrs_nt(&list);
+#endif
+  } else {
+    rc = getifaddrs_ioctl(&list);
   }
-  return rc;
+  // android and seccomp filters may forbid netlink
+  if (rc == -1 && IsLinux() && errno != ENOMEM) {
+    freeifaddrs(list.head);
+    bzero(&list, sizeof(list));
+    errno = e;
+    rc = getifaddrs_ioctl(&list);
+  }
+  if (rc == -1) {
+    freeifaddrs(list.head);
+    return -1;
+  }
+  *out_ifpp = list.head;
+  return 0;
 }
